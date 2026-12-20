@@ -1,0 +1,41 @@
+import streamlit as st
+from judge_core import design, audit, adjust
+st.set_page_config(page_title="judgeaudit demo", layout="centered")
+st.title("judgeaudit demo")
+st.write("Plan and analyze a human label audit of an AI judge. This demo runs the same formulas as the judgeaudit R package on CRAN. It never calls a language model and stores no data. Sample numbers are filled in so you can see it work at once.")
+st.markdown("[CRAN package and DOI](https://CRAN.R-project.org/package=judgeaudit) | [GitHub source](https://github.com/pchi1606/judgeaudit) | [Documentation site](https://pchi1606.github.io/judgeaudit/)")
+tab1,tab2,tab3=st.tabs(["1. Plan audit size","2. Agreement and kappa","3. Adjust prevalence"])
+with tab1:
+    st.subheader("How many human labels do you need?")
+    se=st.slider("Expected sensitivity",0.51,0.99,0.85,0.01)
+    sp=st.slider("Expected specificity",0.51,0.99,0.90,0.01)
+    prev=st.slider("Expected share of positive cases",0.01,0.99,0.30,0.01)
+    hw=st.slider("Target interval half width",0.01,0.20,0.05,0.01)
+    r=design(se,sp,prev,hw,hw)
+    st.metric("Human labels needed",r["total_n"])
+    st.write(f"Expected positives {r['expected_pos']}, expected negatives {r['expected_neg']}. Sensitivity needs {r['n_pos']} positive cases. Specificity needs {r['n_neg']} negative cases.")
+    st.caption("Planning uses the normal approximation. The audit tab reports Wilson intervals, so achieved width can differ slightly.")
+with tab2:
+    st.subheader("How well does the judge agree with humans?")
+    c1,c2=st.columns(2)
+    tp=c1.number_input("Both positive",0,100000,168); fn=c1.number_input("Human positive, judge negative",0,100000,28)
+    fp=c2.number_input("Human negative, judge positive",0,100000,50); tn=c2.number_input("Both negative",0,100000,408)
+    if tp+fn+fp+tn>=4:
+        r=audit(tp,fn,fp,tn)
+        st.metric("Agreement",f"{r['agreement']:.3f}"); st.metric("Cohen kappa",f"{r['kappa']:.3f}",f"interval {r['kappa_lo']:.3f} to {r['kappa_hi']:.3f}")
+        st.write(f"Sensitivity {r['sens'][0]:.3f} (interval {r['sens'][1]:.3f} to {r['sens'][2]:.3f}). Specificity {r['spec'][0]:.3f} (interval {r['spec'][1]:.3f} to {r['spec'][2]:.3f}).")
+        st.write(f"Positive share: humans {r['prev_human']:.3f}, judge {r['prev_judge']:.3f}.")
+        if r["paradox"]: st.warning("Kappa paradox likely: extreme prevalence with high agreement but much lower kappa. Report sensitivity, specificity and prevalence alongside kappa.")
+    st.caption("Kappa interval is approximate. It can understate uncertainty.")
+with tab3:
+    st.subheader("What is prevalence after adjusting for judge error?")
+    ap=st.slider("Judge positive share in main sample",0.01,0.99,0.35,0.01)
+    se2=st.slider("Audit sensitivity",0.01,0.99,0.85,0.01); sp2=st.slider("Audit specificity",0.01,0.99,0.90,0.01)
+    nm=st.number_input("Main sample size",1,1000000,2000); np_=st.number_input("Audit positive cases",1,100000,196); nn=st.number_input("Audit negative cases",1,100000,458)
+    r=adjust(ap,se2,sp2,nm,np_,nn)
+    if not r["valid"]: st.error("Sensitivity plus specificity is at or below 1. The judge carries no usable signal, so adjustment is not possible.")
+    else:
+        st.metric("Adjusted prevalence",f"{r['adjusted']:.3f}",f"interval {r['lower']:.3f} to {r['upper']:.3f}")
+        st.caption("Rogan and Gladen adjustment with delta method interval. Audit and main samples are assumed independent. Near boundaries, or when sensitivity plus specificity is close to 1, the interval can undercover.")
+st.divider()
+st.caption("judgeaudit 0.1.0 on CRAN, DOI 10.32614/CRAN.package.judgeaudit. Demo only. For real work use the R package, which states limits in full.")
